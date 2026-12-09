@@ -256,3 +256,55 @@ The result will be at your Quarkus terminal. An example of output (it can vary o
 ----
 
 NOTE: Take a close look at the IDs of our calls to the assistant. Do you notice that the last question was in fact directed to Klaus with ID=1? We were indeed able to maintain 2 separate and concurrent conversations with the LLM.
+
+== Test chat memory recall
+
+The `/guess` transcript echoes the introductions, so it contains both facts even if the assistant forgets them. Test each follow-up reply directly by adding `src/test/java/com/redhat/developers/ChatMemoryRecallTest.java` to your generated application.
+
+[.console-input]
+[source,java]
+----
+package com.redhat.developers;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import jakarta.inject.Inject;
+import io.quarkus.test.junit.QuarkusTest;
+import org.junit.jupiter.api.Test;
+
+@QuarkusTest
+public class ChatMemoryRecallTest {
+
+    private static final AtomicInteger nextId = new AtomicInteger(3);
+
+    @Inject
+    AssistantWithMemory assistant;
+
+    @Test
+    void recallsFactsFromEachConversation() {
+        int klausId = nextId.getAndIncrement();
+        int francineId = nextId.getAndIncrement();
+        assistant.chat(klausId, "Hello, my name is Klaus and I'm a doctor.");
+        assistant.chat(francineId, "Hi, I'm Francine and I'm a lawyer.");
+
+        String name = assistant.chat(francineId, "What is my name?");
+        String profession = assistant.chat(klausId, "What is my profession?");
+        assertTrue(name.toLowerCase(Locale.ROOT).contains("francine"), name);
+        String normalized = profession.toLowerCase(Locale.ROOT);
+        assertTrue(normalized.contains("doctor") || normalized.contains("physician"), profession);
+    }
+}
+----
+
+This optional exercise makes four live model calls per run. Replies can vary by provider. With the chapter's model provider configured, run the test from the root of the generated application:
+
+[.console-input]
+[source,bash]
+----
+./mvnw -Dtest=ChatMemoryRecallTest test
+----
+
+For a negative control, swap the IDs only on the two follow-up calls. Run the same command and verify that the test fails: the name question now goes to Klaus and the profession question goes to Francine. Restore the original IDs after the check.
