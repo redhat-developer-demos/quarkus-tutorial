@@ -455,6 +455,62 @@ Take a close look at the IDs of our calls to the assistant. Do you notice that t
 </div>
 </div>
 </div>
+<div class="sect1">
+<h2 id="_test_chat_memory_recall"><a class="anchor" href="#_test_chat_memory_recall"></a>Test chat memory recall</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>The <code>/guess</code> transcript echoes the introductions, so it contains both facts even if the assistant forgets them. Test each follow-up reply directly by adding <code>src/test/java/com/redhat/developers/ChatMemoryRecallTest.java</code> to your generated application.</p>
+</div>
+<div class="listingblock console-input">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">package com.redhat.developers;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import jakarta.inject.Inject;
+import io.quarkus.test.junit.QuarkusTest;
+import org.junit.jupiter.api.Test;
+
+@QuarkusTest
+public class ChatMemoryRecallTest {
+
+    private static final AtomicInteger nextId = new AtomicInteger(3);
+
+    @Inject
+    AssistantWithMemory assistant;
+
+    @Test
+    void recallsFactsFromEachConversation() {
+        int klausId = nextId.getAndIncrement();
+        int francineId = nextId.getAndIncrement();
+        assistant.chat(klausId, "Hello, my name is Klaus and I'm a doctor.");
+        assistant.chat(francineId, "Hi, I'm Francine and I'm a lawyer.");
+
+        String name = assistant.chat(francineId, "What is my name?");
+        String profession = assistant.chat(klausId, "What is my profession?");
+        assertTrue(name.toLowerCase(Locale.ROOT).contains("francine"), name);
+        String normalized = profession.toLowerCase(Locale.ROOT);
+        assertTrue(normalized.contains("doctor") || normalized.contains("physician"), profession);
+    }
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>This optional exercise makes four live model calls per run. Replies can vary by provider. With the chapter&#8217;s model provider configured, run the test from the root of the generated application:</p>
+</div>
+<div class="listingblock console-input">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">./mvnw -Dtest=ChatMemoryRecallTest test</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>For a negative control, swap the IDs only on the two follow-up calls. Run the same command and verify that the test fails: the name question now goes to Klaus and the profession question goes to Francine. Restore the original IDs after the check.</p>
+</div>
+</div>
+</div>
 <nav class="pagination">
   <span class="prev"><a href="17_prompts.html">Working with prompts</a></span>
   <span class="next"><a href="19_agents_tools.html">Agents/Tools</a></span>
