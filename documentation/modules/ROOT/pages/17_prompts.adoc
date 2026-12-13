@@ -156,3 +156,55 @@ depending on the response from the non-deterministic LLM):
 ----
 The Earth is not flat, it is an oblate spheroid, meaning it is mostly spherical in shape but slightly flattened at the poles and bulging at the equator. This shape is due to the Earth's rotation, which causes it to bulge slightly at the equator and flatten at the poles. The idea that the Earth is flat is a misconception that has been debunked by centuries of scientific evidence, including satellite imagery, photos from space, and measurements of the Earth's curvature.
 ----
+
+== Observability
+
+This optional exercise shows how to count and trace calls to `Assistant.chat`.
+Because `Assistant` is annotated with `@RegisterAiService`, Quarkus LangChain4j automatically times and traces the method when the Micrometer and OpenTelemetry extensions are present.
+Leave prompt and response capture disabled.
+For details, see the https://docs.quarkiverse.io/quarkus-langchain4j/dev/observability.html[Quarkiverse observability guide].
+
+Stop dev mode and add both extensions from the `{project-ai-name}` directory:
+
+[tabs%sync]
+====
+Maven::
++
+--
+[.console-input]
+[source,bash]
+----
+./mvnw quarkus:add-extension -D"extensions=quarkus-opentelemetry,quarkus-micrometer-registry-prometheus"
+----
+--
+Quarkus CLI::
++
+--
+[.console-input]
+[source,bash]
+----
+quarkus extension add quarkus-opentelemetry quarkus-micrometer-registry-prometheus
+----
+--
+====
+
+If Jaeger isn't running, follow the xref:11_observability.adoc#_start_an_opentelemetry_collector[Jaeger collector setup] in the Observability chapter.
+Restart dev mode with `./mvnw quarkus:dev` or `quarkus dev`.
+
+In another terminal, send one request and read the timer count for `Assistant.chat` from `/q/metrics`:
+
+[.console-input]
+[source,bash]
+----
+curl -fsS -w '\n' localhost:8080/earth/flat &&
+curl -fsS -H 'Accept: text/plain' localhost:8080/q/metrics |
+  grep '^langchain4j_aiservices_timed_seconds_count{' |
+  grep 'aiservice="Assistant"' | grep 'method="chat"'
+----
+
+Record the count at the end of the metric line.
+Run the same commands again and verify that the count increases by one after the second successful request.
+
+Open http://localhost:16686[Jaeger], select `{project-ai-name}` in the Service dropdown instead of `{project-name}` from the earlier chapter, and click *Find Traces*.
+Open the latest `GET /earth/flat` trace and look for the `langchain4j.aiservices.Assistant.chat` span.
+Its duration shows how much of the HTTP request time was spent in the AI service.
