@@ -366,3 +366,135 @@ curl -w '\n' localhost:8080/beer/1/2
 ----
 {"source-name":"Buzz","target-name":"Trashy Blonde","source-abv":4.5,"target-abv":4.1}
 ----
+
+== Virtual Threads
+
+=== Why use virtual threads?
+
+Our Mutiny pipeline lets us handle many requests while we wait for the beer API to return each page.
+With https://openjdk.org/jeps/444[JEP 444], Java 21 gives us another way to handle this I/O-bound work.
+We can write a simple loop that makes blocking calls on a virtual thread.
+While the virtual thread waits for a response, the JVM can free the underlying platform thread to run other work.
+
+The xref:01_setup.adoc[Setup] chapter already installs Java 21.
+The `@RunOnVirtualThread` annotation only takes effect on Java 21 or later.
+Quarkus REST supports it without any additional extensions.
+
+=== Add a blocking method to BeerService
+
+Keep `getBeers(int page)` for the reactive endpoint and add this method to `BeerService`.
+Returning `List<Beer>` directly makes the REST Client wait for the response before returning to the caller.
+We need a different method name because Java cannot overload methods by return type alone.
+
+[.console-input]
+[source,java]
+----
+    @GET
+    @Path("/beers")
+    @Produces(MediaType.APPLICATION_JSON)
+    List<Beer> getBeersBlocking(@QueryParam("page") int page);
+----
+
+=== Add an endpoint to BeerResource
+
+Add these imports to `BeerResource`.
+
+[.console-input]
+[source,java]
+----
+import java.util.ArrayList;
+import io.smallrye.common.annotation.RunOnVirtualThread;
+----
+
+Add the following method to `BeerResource`.
+`@RunOnVirtualThread` tells Quarkus REST to run the method on a new virtual thread for each request.
+As in the Mutiny pipeline, we start at page 1, keep beers with an ABV above 15.0 and stop at the first empty page.
+
+[.console-input]
+[source,java]
+----
+    @GET
+    @Path("/virtual")
+    @RunOnVirtualThread
+    public List<Beer> beersOnVirtualThread() {
+        List<Beer> matches = new ArrayList<>();
+        for (int page = 1; ; page++) {
+            List<Beer> beers = beerService.getBeersBlocking(page);
+            if (beers.isEmpty()) {
+                return matches;
+            }
+            for (Beer beer : beers) {
+                if (beer.getAbv() > 15.0) {
+                    matches.add(beer);
+                }
+            }
+        }
+    }
+----
+
+=== Invoke the endpoint
+
+[.console-input]
+[source,bash]
+----
+curl -w '\n' localhost:8080/beer/virtual
+----
+
+Here are the first two results. The full list is identical to the one returned by the reactive `/beer` endpoint.
+
+[.console-output]
+[source,json]
+----
+[
+  {
+    "abv": 55,
+    "name": "The End Of History",
+    "tagline": "The World's Strongest Beer."
+  },
+  {
+    "abv": 16.5,
+    "name": "Anarchist Alchemist",
+    "tagline": "Triple Hopped Triple Ipa."
+  }
+]
+----
+
+=== Verify that the endpoint runs on a virtual thread
+
+To see which thread handles a request, add a small endpoint to `BeerResource` with the same annotation.
+
+[.console-input]
+[source,java]
+----
+    @GET
+    @Path("/thread")
+    @RunOnVirtualThread
+    public String thread() {
+        return "Running on " + Thread.currentThread();
+    }
+----
+
+Check that the response contains `VirtualThread`. The thread ID, name and worker number may vary.
+
+[.console-input]
+[source,bash]
+----
+curl -fsS -w '\n' localhost:8080/beer/thread | grep -F 'Running on VirtualThread['
+----
+
+[.console-output]
+[source,text]
+----
+Running on VirtualThread[#42]/runnable@ForkJoinPool-1-worker-1
+----
+
+=== When to use which
+
+Use Mutiny to compose asynchronous operations, as we did when comparing two beers in parallel.
+For CPU-bound stages in a pipeline, use a bounded worker pool to keep the event loop free.
+Virtual threads work well when the steps are sequential and most of the time is spent waiting for I/O, as in our pagination loop.
+They don't speed up CPU-bound work.
+
+On Java 21 through 23, blocking inside a `synchronized` block can pin a virtual thread to its platform thread, preventing the platform thread from running other work.
+Run the application with `-Djdk.tracePinnedThreads=full` on those versions to print stack traces when this happens.
+Avoid using `ThreadLocal` to pool expensive resources. With a new virtual thread per request, each request could create its own resource.
